@@ -1,0 +1,14 @@
+# Credenciales y configuración local
+.env
+*.pem
+credentials
+config.json
+confianza.json
+
+# Python / notebooks
+__pycache__/
+.ipynb_checkpoints/
+.venv/
+
+# Datos generados
+*.csv
