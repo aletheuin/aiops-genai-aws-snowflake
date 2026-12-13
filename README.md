@@ -1,53 +1,53 @@
-# AIOps y GenAI sobre AWS y Snowflake
+# AIOps and GenAI on AWS and Snowflake
 
-Pruebas de concepto de Machine Learning e IA generativa para operaciones de IT (AIOps) en un entorno combinado de AWS y Snowflake: clasificación de incidencias, RAG sobre documentación técnica, integración de datos entre S3 y Snowflake RAG con Bedrock Knowledge Bases y Guardrails, y un modelo de detección de incidencias entrenado y desplegado en SageMaker cuyas predicciones se explican con Cortex en Snowflake.
+Machine learning and generative AI proofs of concept for IT operations (AIOps) in a combined AWS and Snowflake environment. The repository covers incident classification, RAG over technical documentation, data integration between S3 and Snowflake, RAG with Bedrock Knowledge Bases and Guardrails, and an incident detection model trained and deployed on SageMaker, whose predictions are explained with Cortex in Snowflake.
 
-## Arquitectura
+## Architecture
 
 ```
-Métricas e incidencias ──► S3 ──(stage externo)──► Snowflake
-                            ▲                         │
-                            │                         ├─ Cortex AI_CLASSIFY / AI_COMPLETE: clasificar y resumir incidencias
-                            │                         ├─ Cortex Search + AI_COMPLETE: RAG sobre runbooks
-                            │                         └─ Cortex Analyst: preguntas en lenguaje natural sobre costes
-                            │
-          SageMaker: XGBoost de detección de incidencias (training job, Model Registry, endpoint)
-                            │
-          predicciones ──► S3 ──► Snowflake ──► AI_COMPLETE explica las de mayor riesgo
+Metrics and incidents ──► S3 ──(external stage)──► Snowflake
+                           ▲                          │
+                           │                          ├─ Cortex AI_CLASSIFY / AI_COMPLETE: classify and summarise incidents
+                           │                          ├─ Cortex Search + AI_COMPLETE: RAG over runbooks
+                           │                          └─ Cortex Analyst: natural language questions about costs
+                           │
+         SageMaker: XGBoost incident detection model (training job, Model Registry, endpoint)
+                           │
+         predictions ──► S3 ──► Snowflake ──► AI_COMPLETE explains the highest-risk ones
 
-Bedrock: Knowledge Base sobre runbooks (Titan V2 + S3 Vectors) con Guardrails y citas
+Bedrock: Knowledge Base over runbooks (Titan V2 + S3 Vectors) with Guardrails and citations
 ```
 
-## Estructura
+## Structure
 
-| Carpeta | Contenido | Estado |
+| Folder | Contents | Status |
 |---|---|---|
-| [`cortex/`](cortex/) | Clasificación de incidencias y RAG con Snowflake Cortex AI, en SQL y en Snowpark Python | Hecho |
-| [`integracion_s3/`](integracion_s3/) | Bucket compartido, stage externo, carga y exportación entre S3 y Snowflake | Hecho |
-| [`bedrock/`](bedrock/) | API Converse, Knowledge Base con citas, Guardrails y evaluación de la recuperación | Hecho |
-| [`sagemaker/`](sagemaker/) | Entrenamiento, registro, despliegue y evaluación de un modelo de detección de incidencias; predicciones explicadas con Cortex | Hecho |
+| [`cortex/`](cortex/) | Incident classification and RAG with Snowflake Cortex AI, in SQL and in Snowpark Python | Done |
+| [`integracion_s3/`](integracion_s3/) | Shared bucket, external stage, loading and exporting data between S3 and Snowflake | Done |
+| [`bedrock/`](bedrock/) | Converse API, Knowledge Base with citations, Guardrails and retrieval evaluation | Done |
+| [`sagemaker/`](sagemaker/) | Training, registration, deployment and evaluation of an incident detection model; predictions explained with Cortex | Done |
 
-## Requisitos
+## Requirements
 
-- Snowflake con las funciones de Cortex AI activadas, warehouse `COMPUTE_WH` y rol con permisos para crear bases de datos y servicios.
-- AWS CLI con permisos sobre S3, IAM, Bedrock y SageMaker en la región del proyecto (`eu-north-1`).
-- Python 3.10+ para el notebook y los scripts.
+- Snowflake with Cortex AI functions enabled, a `COMPUTE_WH` warehouse and a role allowed to create databases and services.
+- AWS CLI with permissions on S3, IAM, Bedrock and SageMaker in the project region (`eu-north-1`).
+- Python 3.10+ for the notebooks and scripts.
 
-## Orden de ejecución
+## Execution order
 
 1. `cortex/00_entorno.sql`
 2. `cortex/01_aiops_clasificacion.sql`
 3. `cortex/02_rag_cortex_search.sql`
-4. `cortex/03_cortex_python.ipynb` (en un Snowflake Notebook o en local)
-5. `cortex/04_finops_cortex_analyst.sql` y preguntas en Cortex Analyst
-6. `integracion_s3/01_aws_setup.sh` y después `integracion_s3/02_snowflake_stage.sql`
-7. `bedrock/runbooks/` a S3, creación de la Knowledge Base y del guardrail, y después `bedrock/03_rag_evaluacion_guardrails.ipynb`
-8. `sagemaker/01_ciclo_completo_xgboost.ipynb` en SageMaker Studio y después `sagemaker/02_snowflake_predicciones.sql`
+4. `cortex/03_cortex_python.ipynb` (in a Snowflake Notebook or locally)
+5. `cortex/04_finops_cortex_analyst.sql`, then questions in Cortex Analyst
+6. `integracion_s3/01_aws_setup.sh`, then `integracion_s3/02_snowflake_stage.sql`
+7. Upload `bedrock/runbooks/` to S3, create the Knowledge Base and the guardrail, then run `bedrock/03_rag_evaluacion_guardrails.ipynb`
+8. `sagemaker/01_ciclo_completo_xgboost.ipynb` in SageMaker Studio, then `sagemaker/02_snowflake_predicciones.sql`
 
-## Control de costes
+## Cost control
 
-- Warehouse XSMALL con autosuspensión a 60 s y resource monitor de 20 créditos.
-- Servicios de Cortex Search suspendidos al terminar.
-- Presupuesto mensual en AWS con avisos al 50 % y al 100 %.
-- Endpoints de SageMaker y almacenes vectoriales borrados al terminar cada prueba.
-- Sin credenciales en el repositorio: los valores sensibles aparecen como `***` o `<...>`.
+- XSMALL warehouse with auto-suspend after 60 s and a 20-credit resource monitor.
+- Cortex Search services suspended when finished.
+- Monthly AWS budget with alerts at 50% and 100%.
+- SageMaker endpoints and vector stores deleted at the end of each test.
+- No credentials in the repository: sensitive values appear as `***` or `<...>`.
