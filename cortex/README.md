@@ -1,28 +1,44 @@
 # Snowflake Cortex AI
 
-| Fichero | Contenido |
+| File | Contents |
 |---|---|
-| `00_entorno.sql` | Warehouse, límite de consumo, base de datos y comprobación de Cortex AI |
-| `01_aiops_clasificacion.sql` | Clasificación y resumen de incidencias con `AI_CLASSIFY` y `AI_COMPLETE`; exactitud y matriz de confusión |
-| `02_rag_cortex_search.sql` | RAG sobre un runbook con Cortex Search: búsqueda híbrida, filtro por servicio y respuesta con cita |
-| `03_cortex_python.ipynb` | Las dos pruebas en Snowpark Python, con evaluación de la clasificación y de la recuperación |
-| `03_cortex_python.py` | El mismo código que el notebook, como script |
-| `04_finops_cortex_analyst.sql` | Costes cloud, vista semántica con reglas de negocio y validación de las preguntas en lenguaje natural de Cortex Analyst |
+| `00_entorno.sql` | Warehouse, spending limit, database and Cortex AI check |
+| `01_aiops_clasificacion.sql` | Incident classification and summarisation with `AI_CLASSIFY` and `AI_COMPLETE`; accuracy and confusion matrix |
+| `02_rag_cortex_search.sql` | RAG over a runbook with Cortex Search: hybrid search, filter by service and answer with a citation |
+| `03_cortex_python.ipynb` | Both tests in Snowpark Python, with evaluation of the classification and of the retrieval |
+| `03_cortex_python.py` | The same code as the notebook, as a script |
+| `04_finops_cortex_analyst.sql` | Cloud costs, a semantic view with business rules, and validation of Cortex Analyst's natural language questions |
 
-## Resultados
+## Results
 
-| Prueba | Métrica | Resultado |
+| Test | Metric | Result |
 |---|---|---|
-| Clasificación de 18 incidencias (zero-shot) | Exactitud | _completar_ |
-| Recuperación en 10 preguntas reformuladas | Hit rate@1 | 90 % |
-| Recuperación en 10 preguntas reformuladas | Hit rate@3 | 100 % |
-| Pregunta fuera de la documentación | Respuesta | Reconoce que no tiene la información |
-| Cortex Analyst, 5 preguntas de FinOps | SQL correcto | 5 de 5 tras añadir reglas a la vista semántica |
+| Classification of 18 incidents (zero-shot) | Accuracy | Run the query below |
+| Retrieval on 10 rephrased questions | Hit rate@1 | 90% |
+| Retrieval on 10 rephrased questions | Hit rate@3 | 100% |
+| Question outside the documentation | Answer | Acknowledges that it does not have the information |
+| Cortex Analyst, 5 FinOps questions | Correct SQL | 5 out of 5 after adding rules to the semantic view |
 
-## Decisiones
+### Classification accuracy
 
-- **SQL y Python:** las funciones de Cortex se ejecutan en el motor de Snowflake desde los dos lenguajes. SQL para transformar columnas; Python para funciones reutilizables, evaluación con pandas e integración en aplicaciones.
-- **`AI_COMPLETE` por SQL parametrizado en Python:** el SDK `snowflake.cortex.complete` llama al API REST de Cortex, que devolvía 403 desde el notebook. La llamada SQL se ejecuta en el motor y respeta los permisos por rol.
-- **Respuesta fuera de ámbito:** la búsqueda siempre devuelve los fragmentos más parecidos, aunque no sean relevantes. El prompt obliga a reconocer cuándo no hay respuesta y a no citar en ese caso; en producción se añadiría un umbral de relevancia o un paso de verificación.
-- **Capa semántica en Cortex Analyst:** el modelo arrastraba el periodo de preguntas anteriores y agrupaba semanas incompletas. Se resolvió con reglas en `AI_SQL_GENERATION` (periodo por defecto, "este mes" según los datos, aviso de periodos incompletos) y consultas verificadas para las preguntas frecuentes.
-- **Coste:** el servicio de Cortex Search se suspende al terminar (`SUSPEND SERVING`) y los resultados de los LLM se guardan en tablas para no repetir la inferencia.
+After running `00_entorno.sql` and `01_aiops_clasificacion.sql`, the accuracy and the confusion matrix can be obtained with these queries (section 4 of `01_aiops_clasificacion.sql`):
+
+```sql
+-- Accuracy (%)
+SELECT ROUND(AVG(IFF(categoria_llm = categoria_real, 1, 0)) * 100, 1) AS exactitud_pct
+FROM incidencias_enriquecidas;
+
+-- Confusion matrix
+SELECT categoria_real, categoria_llm, COUNT(*) AS n
+FROM incidencias_enriquecidas
+GROUP BY 1, 2
+ORDER BY 1, 2;
+```
+
+## Decisions
+
+- **SQL and Python:** Cortex functions run inside the Snowflake engine from both languages. SQL is used to transform columns; Python for reusable functions, evaluation with pandas and integration into applications.
+- **`AI_COMPLETE` through parameterised SQL from Python:** the `snowflake.cortex.complete` SDK calls the Cortex REST API, which returned 403 from the notebook. The SQL call runs inside the engine and respects role-based permissions.
+- **Out-of-scope answers:** the search always returns the most similar chunks, even when they are not relevant. The prompt requires the model to say when there is no answer and not to cite anything in that case; in production, a relevance threshold or a verification step would be added.
+- **Semantic layer in Cortex Analyst:** the model carried over the period from previous questions and grouped incomplete weeks. This was fixed with rules in `AI_SQL_GENERATION` (default period, "this month" based on the data, a warning for incomplete periods) and verified queries for frequent questions.
+- **Cost:** the Cortex Search service is suspended when finished (`SUSPEND SERVING`), and LLM results are stored in tables so that inference is not repeated.

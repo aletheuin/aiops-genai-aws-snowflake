@@ -1,58 +1,58 @@
 # Amazon SageMaker
 
-**Estado:** hecho. Ciclo completo de un clasificador de incidencias: datos en S3, training job, Model Registry, endpoint, evaluación, predicciones en Snowflake y explicación con Cortex AI.
+**Status:** done. Full lifecycle of an incident classifier: data in S3, training job, Model Registry, endpoint, evaluation, predictions in Snowflake and explanation with Cortex AI.
 
-| Fichero | Contenido |
+| File | Contents |
 |---|---|
-| `01_ciclo_completo_xgboost.ipynb` | Datos sintéticos, training job con XGBoost, registro, endpoint, evaluación con umbrales, predicciones a S3 y comparación de configuraciones contra el sobreajuste |
-| `02_snowflake_predicciones.sql` | Carga de las predicciones en Snowflake y explicación de las alertas con `AI_COMPLETE` |
+| `01_ciclo_completo_xgboost.ipynb` | Synthetic data, XGBoost training job, registration, endpoint, evaluation with thresholds, predictions to S3, and a comparison of configurations against overfitting |
+| `02_snowflake_predicciones.sql` | Loading the predictions into Snowflake and explaining the alerts with `AI_COMPLETE` |
 
-## Flujo
+## Flow
 
 ```
-métricas sintéticas ──► S3 (train / validation / histórico)
+synthetic metrics ──► S3 (train / validation / history)
                           │
-              training job XGBoost (ml.g5.xlarge) ──► Model Registry (deko-incidencias, v1)
+              XGBoost training job (ml.g5.xlarge) ──► Model Registry (deko-incidencias, v1)
                           │
-              endpoint (ml.m5.large): validación + métricas nuevas por lotes ──► borrado
+              endpoint (ml.m5.large): validation + new metrics in batches ──► deleted
                           │
-              predicciones ──► S3 ──► Snowflake (COPY INTO) ──► AI_COMPLETE explica las alertas
+              predictions ──► S3 ──► Snowflake (COPY INTO) ──► AI_COMPLETE explains the alerts
 ```
 
-## Problema
+## Problem
 
-Clasificación binaria: probabilidad de incidencia de un servidor a partir de CPU, memoria, latencia y errores 5xx. 5.000 observaciones con un 15 % de incidencias y ruido en la etiqueta. `scale_pos_weight` compensa el desequilibrio de clases.
+Binary classification: the probability that a server has an incident, based on CPU, memory, latency and 5xx errors. 5,000 observations with 15% incidents and label noise. `scale_pos_weight` compensates for the class imbalance.
 
-## Resultados
+## Results
 
-| Métrica | Valor |
+| Metric | Value |
 |---|---|
-| AUC de validación (150 rondas) | 0,848 |
-| Mejor AUC de validación (ronda ≈20) | 0,861 |
-| AUC de entrenamiento (ronda 150) | 0,968 |
+| Validation AUC (150 rounds) | 0.848 |
+| Best validation AUC (round ≈20) | 0.861 |
+| Training AUC (round 150) | 0.968 |
 
-| Umbral | Incidencias detectadas | Incidencias perdidas | Falsas alarmas | Precisión |
+| Threshold | Incidents detected | Incidents missed | False alarms | Precision |
 |---|---|---|---|---|
-| 0,3 | 81 % | 42 | 253 | 0,41 |
-| 0,5 | 71 % | 64 | 128 | 0,55 |
-| 0,7 | 54 % | 100 | 60 | 0,67 |
+| 0.3 | 81% | 42 | 253 | 0.41 |
+| 0.5 | 71% | 64 | 128 | 0.55 |
+| 0.7 | 54% | 100 | 60 | 0.67 |
 
-Con un coste de 10 por incidencia perdida y 1 por falsa alarma, el umbral de menor coste es 0,3 (673 frente a 768 con 0,5); con un coste de 3, es 0,5. El umbral se acuerda con operaciones según el coste de una caída frente al de revisar una alerta.
+With a cost of 10 per missed incident and 1 per false alarm, the lowest-cost threshold is 0.3 (673 vs. 768 at 0.5); with a cost of 3, it is 0.5. The threshold is agreed with operations, based on the cost of an outage versus the cost of reviewing an alert.
 
-## Decisiones y hallazgos
+## Decisions and findings
 
-- **Cuotas:** la cuenta solo tiene cuota de entrenamiento en instancias con GPU y ninguna de batch transform. El entrenamiento usó `ml.g5.xlarge` con `tree_method="gpu_hist"` y la inferencia masiva se hizo llamando al endpoint por lotes. Con cuota de CPU, se entrenaría en `ml.m5.large` y las predicciones irían por batch transform.
-- **Capacidad:** los training jobs con GPU pueden quedarse esperando capacidad en regiones pequeñas; se resolvió parando los jobs pendientes y vinculando el notebook al job completado con `Estimator.attach`.
-- **Sobreajuste:** el AUC de validación cae a partir de la ronda 20. La versión corregida usa early stopping, profundidad 3 y `min_child_weight`; se compara en la sección 6 del notebook.
-- **Calibración:** `scale_pos_weight` ordena bien el riesgo, pero infla las probabilidades. Para interpretarlas como probabilidades reales habría que calibrarlas (isotónica o Platt).
-- **Explicación con LLM:** sin valores de referencia, `AI_COMPLETE` señalaba la misma métrica en todas las alertas. Con las medias de los servidores sin incidencias, identifica la métrica que más se aleja de lo normal. El siguiente paso sería pasarle las contribuciones SHAP del modelo.
-- **Seguridad:** el rol de ejecución tiene acceso al bucket con una política limitada a ese bucket; en producción se retiraría cualquier permiso de administrador.
-- **SDK:** versión 2 (`Estimator`), fijada en el notebook; SageMaker Studio trae la versión 3 (`ModelTrainer`, `ModelBuilder`).
+- **Quotas:** the account only has training quota for GPU instances and none for batch transform. Training used `ml.g5.xlarge` with `tree_method="gpu_hist"`, and bulk inference was done by calling the endpoint in batches. With CPU quota, training would run on `ml.m5.large` and predictions would go through batch transform.
+- **Capacity:** GPU training jobs can wait for capacity in small regions. This was solved by stopping the pending jobs and attaching the notebook to the completed job with `Estimator.attach`.
+- **Overfitting:** validation AUC drops after round 20. The corrected version uses early stopping, depth 3 and `min_child_weight`; it is compared in section 6 of the notebook.
+- **Calibration:** `scale_pos_weight` ranks risk well but inflates the probabilities. To read them as real probabilities, they would need calibration (isotonic or Platt).
+- **LLM explanation:** without reference values, `AI_COMPLETE` pointed to the same metric in every alert. With the averages of servers without incidents, it identifies the metric that deviates most from normal. The next step would be to pass it the model's SHAP contributions.
+- **Security:** the execution role accesses the bucket through a policy limited to that bucket; in production, any administrator permission would be removed.
+- **SDK:** version 2 (`Estimator`), pinned in the notebook; SageMaker Studio ships with version 3 (`ModelTrainer`, `ModelBuilder`).
 
-## Producción
+## Production
 
-SageMaker Pipelines para encadenar preparación, entrenamiento, evaluación y registro; aprobación manual en el Model Registry antes de desplegar; Model Monitor para la deriva de datos; reentrenamiento programado o por alerta, orquestado con Airflow. Con datos reales: predicción a N horas con variables de ventana temporal, etiquetas de la herramienta ITSM y validación temporal.
+SageMaker Pipelines to chain preparation, training, evaluation and registration; manual approval in the Model Registry before deployment; Model Monitor for data drift; scheduled or alert-triggered retraining, orchestrated with Airflow. With real data: prediction N hours ahead with time-window features, labels from the ITSM tool, and time-based validation.
 
-## Limpieza
+## Cleanup
 
-Endpoint y modelo borrados al terminar; espacio de JupyterLab detenido.
+Endpoint and model deleted at the end; JupyterLab space stopped.

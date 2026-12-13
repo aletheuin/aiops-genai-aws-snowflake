@@ -1,21 +1,21 @@
-# Integración AWS S3 ↔ Snowflake
+# AWS S3 ↔ Snowflake integration
 
-S3 es el punto de intercambio entre las dos plataformas: Snowflake carga los datos que se dejan en el bucket y exporta resultados al mismo bucket, que es el camino que siguen después los datos de entrenamiento y las predicciones de SageMaker.
+S3 is the exchange point between the two platforms: Snowflake loads the data dropped in the bucket and exports results to the same bucket. SageMaker's training data and predictions follow this same path later.
 
-| Fichero | Contenido |
+| File | Contents |
 |---|---|
-| `01_aws_setup.sh` | Bucket, política IAM limitada al bucket, usuario técnico y fichero de prueba |
-| `02_snowflake_stage.sql` | Formato de fichero, stage externo, carga con `COPY INTO` y exportación a S3 |
-| `03_storage_integration_rol_iam.sql` | Alternativa sin claves: storage integration con rol IAM y external ID |
+| `01_aws_setup.sh` | Bucket, IAM policy limited to the bucket, technical user and test file |
+| `02_snowflake_stage.sql` | File format, external stage, loading with `COPY INTO` and export to S3 |
+| `03_storage_integration_rol_iam.sql` | Keyless alternative: storage integration with an IAM role and external ID |
 
-## Decisión de autenticación
+## Authentication decision
 
-La opción recomendada es la **storage integration con rol IAM y external ID** (`03_...`): no hay claves de larga duración y el acceso se revoca desde AWS.
+The recommended option is the **storage integration with an IAM role and external ID** (`03_...`): there are no long-lived keys, and access can be revoked from AWS.
 
-En la cuenta de pruebas, la configuración de la organización de AWS impide que una cuenta externa asuma roles, y Snowflake devolvía `not authorized to perform: sts:AssumeRole` aun con la relación de confianza correcta. Por eso la carga se hizo con un **usuario IAM técnico con permisos mínimos sobre un único bucket** (`02_...`). La clave se guarda fuera del repositorio y se elimina al terminar.
+In the test account, the AWS organisation settings prevent an external account from assuming roles, and Snowflake returned `not authorized to perform: sts:AssumeRole` even with the correct trust relationship. For that reason, the load used a **technical IAM user with minimum permissions on a single bucket** (`02_...`). The key is kept outside the repository and deleted at the end.
 
-## Resultado
+## Result
 
-- `LIST @s3_deko_stage` muestra los ficheros del bucket.
-- `COPY INTO metricas_servidores` carga las filas del CSV.
-- `COPY INTO @s3_deko_stage/export/...` escribe en S3 desde Snowflake.
+- `LIST @s3_deko_stage` shows the files in the bucket.
+- `COPY INTO metricas_servidores` loads the rows of the CSV.
+- `COPY INTO @s3_deko_stage/export/...` writes to S3 from Snowflake.
